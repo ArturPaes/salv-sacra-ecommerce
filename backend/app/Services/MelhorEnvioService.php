@@ -133,6 +133,10 @@ class MelhorEnvioService
         $qtdTotal = $pedido->itens->sum('quantidade') ?: 1;
         $valorTotal = max(1.00, (float) $pedido->valor_total);
 
+        // Seguro = valor dos produtos (total do pedido sem o frete), igual à cotação do checkout
+        $valorFrete  = (float) ($pedido->valor_frete_pago ?? $pedido->valor_frete ?? 0);
+        $valorSeguro = round(max(1.00, $valorTotal - $valorFrete), 2);
+
         // Identifica a modalidade: 2 = Correios SEDEX, 1 = Correios PAC
         $tipoFrete = strtolower($pedido->tipo_frete ?? '');
         $serviceId = str_contains($tipoFrete, 'sedex') ? 2 : 1;
@@ -190,7 +194,7 @@ class MelhorEnvioService
                 ],
             ],
             'options' => [
-                'insurance_value' => round($valorTotal, 2),
+                'insurance_value' => $valorSeguro,
                 'receipt'         => false,
                 'own_hand'        => false,
                 'reverse'         => false,
@@ -255,7 +259,15 @@ class MelhorEnvioService
             }
 
             $erro = $response->json('message') ?? $response->json('error') ?? 'Erro ao conectar com o Melhor Envio.';
-            Log::warning('Erro ao inserir no carrinho do Melhor Envio: ', $response->json() ?: [$response->body()]);
+            Log::warning('Erro ao inserir no carrinho do Melhor Envio: ', [
+                'pedido'   => $pedido->id,
+                'service'  => $serviceId,
+                'status'   => $response->status(),
+                'resposta' => $response->json() ?: $response->body(),
+                'cep_de'   => $payload['from']['postal_code'],
+                'cep_para' => $payload['to']['postal_code'],
+                'volumes'  => $payload['volumes'],
+            ]);
 
             return [
                 'sucesso'  => false,

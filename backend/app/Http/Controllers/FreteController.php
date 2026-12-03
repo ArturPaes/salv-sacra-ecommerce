@@ -108,7 +108,10 @@ class FreteController extends Controller
         // 3. Se houver Token do Melhor Envio configurado, tenta cotar direto na API oficial
         if (! empty($tokenMelhorEnvio)) {
             $cotacoesApi = $this->cotarMelhorEnvio($tokenMelhorEnvio, $cepOrigem, $cepDestino, $quantidade, $subtotal);
-            if (! empty($cotacoesApi)) {
+            if ($cotacoesApi !== null) {
+                if (empty($cotacoesApi)) {
+                    return response()->json(['message' => 'Nenhuma modalidade dos Correios atende este CEP no momento.', 'opcoes' => []], 422);
+                }
                 return response()->json([
                     'cep'          => $cepDestino,
                     'cidade'       => $cidade,
@@ -169,7 +172,7 @@ class FreteController extends Controller
     /**
      * Consulta real na API v2 do Melhor Envio quando o lojista configura seu Token.
      */
-    private function cotarMelhorEnvio(string $token, string $cepOrigem, string $cepDestino, int $quantidade, float $subtotal): array
+    private function cotarMelhorEnvio(string $token, string $cepOrigem, string $cepDestino, int $quantidade, float $subtotal): ?array
     {
         try {
             $ambiente = Configuracao::where('chave', 'melhor_envio_ambiente')->value('valor') ?: config('services.melhor_envio.env');
@@ -191,11 +194,11 @@ class FreteController extends Controller
                         'height' => min(30, max(4, $quantidade * 3)),
                         'width'  => 22,
                         'length' => 28,
-                        'weight' => round(max(0.25, $quantidade * 0.25), 2),
+                        'weight' => round(max(0.3, $quantidade * 0.25), 2),
                     ],
                     'options' => [
-                        // Mantém seguro base padronizado para evitar oscilação de centavos entre telas
-                        'insurance_value' => max(1.00, min(10.00, round($subtotal, 2))),
+                        // Seguro = valor real dos produtos (mesmo critério usado ao gerar a etiqueta)
+                        'insurance_value' => max(1.00, round($subtotal, 2)),
                         'receipt'         => false,
                         'own_hand'        => false,
                     ],
@@ -203,12 +206,12 @@ class FreteController extends Controller
                 ]);
 
             if (! $response->successful()) {
-                return [];
+                return null;
             }
 
             $lista = $response->json();
             if (! is_array($lista)) {
-                return [];
+                return null;
             }
 
             $opcoes = [];
@@ -239,7 +242,7 @@ class FreteController extends Controller
             return array_slice($opcoes, 0, 2);
         } catch (\Throwable $e) {
             Log::warning('Fallback Melhor Envio: ' . $e->getMessage());
-            return [];
+            return null;
         }
     }
 
@@ -406,4 +409,3 @@ class FreteController extends Controller
         return ['uf' => $uf, 'localidade' => ''];
     }
 }
-
