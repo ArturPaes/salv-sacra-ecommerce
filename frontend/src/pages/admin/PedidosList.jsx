@@ -10,6 +10,7 @@ import {
   limparFinalizadosAdmin,
   bloquearValesPedidoAdmin,
 } from '../../services/adminPedidoService';
+import { getConfiguracoesAdmin } from '../../services/configuracaoService';
 import { imprimirReciboPedido } from '../../utils/imprimirRecibo';
 import { useDemo } from '../../contexts/DemoContext';
 import LoadingSpinner from '../../components/LoadingSpinner';
@@ -151,6 +152,20 @@ export default function PedidosList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [ambienteMelhorEnvio, setAmbienteMelhorEnvio] = useState('production');
+
+  useEffect(() => {
+    getConfiguracoesAdmin()
+      .then((res) => {
+        const cfg = res?.data ?? res ?? {};
+        setAmbienteMelhorEnvio(String(cfg.melhor_envio_ambiente || 'production').toLowerCase().includes('sandbox') ? 'sandbox' : 'production');
+      })
+      .catch(() => {});
+  }, []);
+
+  const urlCarrinhoMelhorEnvio = (isDemoMode || ambienteMelhorEnvio === 'sandbox')
+    ? 'https://sandbox.melhorenvio.com.br/carrinho'
+    : 'https://app.melhorenvio.com.br/carrinho';
 
   // Filtros
   const [statusFiltro, setStatusFiltro] = useState('');
@@ -1292,7 +1307,7 @@ export default function PedidosList() {
                       </button>
 
                       <a
-                        href="https://app.melhorenvio.com.br/carrinho"
+                        href={urlCarrinhoMelhorEnvio}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="admin-btn admin-btn-secondary"
