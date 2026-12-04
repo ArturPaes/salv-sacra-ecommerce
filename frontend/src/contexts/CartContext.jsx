@@ -117,7 +117,7 @@ export function CartProvider({ children }) {
 
     const qtdNormalizada = qtd > 0 ? qtd : 1;
     const subNormalizado = sub > 0 ? Number(sub.toFixed(2)) : 1.00;
-    const chaveCache = `${limpo}_${qtdNormalizada}`;
+    const chaveCache = `${limpo}_${qtdNormalizada}_${subNormalizado.toFixed(2)}`;
 
     // Se já calculamos para este mesmo CEP e quantidade de itens, aplica imediatamente sem delay e sem flash!
     if (cacheCotacoesFrete.has(chaveCache)) {

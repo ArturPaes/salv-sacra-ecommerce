@@ -95,7 +95,7 @@ class FreteController extends Controller
             'melhor_envio_sandbox_token',
         ])->pluck('valor', 'chave');
 
-        $cepOrigem        = preg_replace('/\D/', '', $configs['cep_origem'] ?? config('services.frete.cep_origem'));
+        $cepOrigem        = preg_replace('/\D/', '', $configs['cep_origem'] ?? config('services.frete.cep_origem') ?? '88702280') ?: '88702280';
         $ambienteFrete    = $configs['melhor_envio_ambiente'] ?? config('services.melhor_envio.env');
         $isSandbox        = str_contains(strtolower($ambienteFrete), 'sandbox');
         $tokenMelhorEnvio = $isSandbox

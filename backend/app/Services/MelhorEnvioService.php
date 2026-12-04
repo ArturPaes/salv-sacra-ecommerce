@@ -130,12 +130,41 @@ class MelhorEnvioService
             }
         }
 
+        $pedido->loadMissing('itens.variacao.produto');
+
         $qtdTotal = $pedido->itens->sum('quantidade') ?: 1;
         $valorTotal = max(1.00, (float) $pedido->valor_total);
+        $valorFrete = (float) ($pedido->valor_frete_pago ?? $pedido->valor_frete ?? 0);
 
-        // Seguro = valor dos produtos (total do pedido sem o frete), igual à cotação do checkout
-        $valorFrete  = (float) ($pedido->valor_frete_pago ?? $pedido->valor_frete ?? 0);
-        $valorSeguro = round(max(1.00, $valorTotal - $valorFrete), 2);
+        // Seguro = subtotal bruto dos produtos (mesmo valor enviado na cotação do checkout,
+        // sem abater cupons ou vales-compra para manter o preço da etiqueta idêntico e cobrir o valor real da peça)
+        $subtotalItens = (float) $pedido->itens->sum(
+            fn ($item) => (float) $item->preco_unitario * (int) $item->quantidade
+        );
+        $baseSeguro  = $subtotalItens > 0 ? $subtotalItens : ($valorTotal - $valorFrete);
+        $valorSeguro = round(max(1.00, $baseSeguro), 2);
+
+        $cepOrigem = preg_replace(
+            '/\D/',
+            '',
+            Configuracao::where('chave', 'cep_origem')->value('valor')
+                ?: config('services.frete.cep_origem')
+                ?: '88702280'
+        ) ?: '88702280';
+
+        $productsPayload = $subtotalItens >= 1.00 && $pedido->itens->isNotEmpty()
+            ? $pedido->itens->map(fn ($item) => [
+                'name'          => $item->variacao?->produto?->nome ?: 'Camiseta Religiosa Salv Sacra',
+                'quantity'      => max(1, (int) $item->quantidade),
+                'unitary_value' => round((float) $item->preco_unitario, 2),
+            ])->values()->all()
+            : [
+                [
+                    'name'          => 'Camiseta Religiosa Salv Sacra',
+                    'quantity'      => $qtdTotal,
+                    'unitary_value' => ceil(($valorSeguro / $qtdTotal) * 100) / 100,
+                ],
+            ];
 
         // Identifica a modalidade: 2 = Correios SEDEX, 1 = Correios PAC
         $tipoFrete = strtolower($pedido->tipo_frete ?? '');
@@ -159,7 +188,7 @@ class MelhorEnvioService
                 'district'    => 'Oficinas',
                 'city'        => 'Tubarão',
                 'country_id'  => 'BR',
-                'postal_code' => '88702280',
+                'postal_code' => $cepOrigem,
                 'state_abbr'  => 'SC',
                 'note'        => '',
             ],
@@ -178,13 +207,7 @@ class MelhorEnvioService
                 'state_abbr'  => strtoupper(trim($pedido->estado ?: 'SC')),
                 'note'        => '',
             ],
-            'products' => [
-                [
-                    'name'          => 'Camiseta Religiosa Salv Sacra',
-                    'quantity'      => $qtdTotal,
-                    'unitary_value' => round($valorTotal / $qtdTotal, 2),
-                ],
-            ],
+            'products' => $productsPayload,
             'volumes' => [
                 [
                     'height' => $alturaCm,
