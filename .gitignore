@@ -30,3 +30,6 @@ Homestead.json
 auth.json
 storage/app/demos/*.sqlite*
 backend/storage/app/demos/*.sqlite*
+
+# Relatorios gerados (podem conter segredos)
+relatorio-*.html
