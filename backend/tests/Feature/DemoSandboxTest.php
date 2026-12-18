@@ -152,10 +152,10 @@ class DemoSandboxTest extends TestCase
 
         $cfgAdmin->assertJsonPath('nome_loja', 'Salv Sacra (Ambiente Demo)');
         $cfgAdmin->assertJsonPath('contato_email', 'contato@demo.salvsacra.com.br');
-        $cfgAdmin->assertJsonPath('mercadopago_access_token', 'DEMO-MERCADOPAGO-SANDBOX-TOKEN');
+        $cfgAdmin->assertJsonPath('mercadopago_access_token', '••••••••OKEN'); // segredos saem mascarados da API admin
         $cfgAdmin->assertJsonPath('mercadopago_public_key', 'DEMO-MERCADOPAGO-PUBLIC-KEY');
-        $cfgAdmin->assertJsonPath('melhor_envio_token', 'DEMO-MELHOR-ENVIO-SANDBOX-TOKEN');
-        $cfgAdmin->assertJsonPath('melhor_envio_sandbox_token', 'DEMO-MELHOR-ENVIO-SANDBOX-TOKEN');
+        $cfgAdmin->assertJsonPath('melhor_envio_token', '••••••••OKEN');
+        $cfgAdmin->assertJsonPath('melhor_envio_sandbox_token', '••••••••OKEN');
         $cfgAdmin->assertJsonPath('cartao_gateway_modo', 'simulacao');
 
         // Garante que o token real do .env NUNCA vaza

@@ -34,8 +34,24 @@ class ConfiguracaoController extends Controller
         }
 
         return response()
-            ->json($configs)
+            ->json($this->mascararSegredos($configs))
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
+     * Substitui os segredos por uma máscara (••••••••abcd) antes de enviar ao navegador.
+     */
+    private function mascararSegredos($configs)
+    {
+        $configs = collect($configs);
+
+        foreach (Configuracao::CHAVES_SENSIVEIS as $chave) {
+            if ($configs->has($chave)) {
+                $configs[$chave] = Configuracao::mascarar($configs[$chave]);
+            }
+        }
+
+        return $configs;
     }
 
     /**
@@ -99,6 +115,19 @@ class ConfiguracaoController extends Controller
         $dados = $request->all();
 
         foreach ($dados as $chave => $valor) {
+            // Ignora qualquer chave fora da lista permitida.
+            if (! in_array((string) $chave, Configuracao::CHAVES_PERMITIDAS, true)) {
+                continue;
+            }
+
+            // Segredos: vazio ou mascarado significa "manter o valor atual".
+            if (Configuracao::ehSensivel((string) $chave)) {
+                $valor = trim((string) $valor);
+                if ($valor === '' || str_starts_with($valor, Configuracao::MASCARA)) {
+                    continue;
+                }
+            }
+
             Configuracao::updateOrCreate(
                 ['chave' => $chave],
                 ['valor' => (string) $valor]
@@ -114,7 +143,7 @@ class ConfiguracaoController extends Controller
 
         return response()->json([
             'message' => 'Configurações atualizadas com sucesso.',
-            'configuracoes' => $todas,
+            'configuracoes' => $this->mascararSegredos($todas),
         ]);
     }
 }
