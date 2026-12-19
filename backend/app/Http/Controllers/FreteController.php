@@ -95,19 +95,39 @@ class FreteController extends Controller
             'melhor_envio_sandbox_token',
         ])->pluck('valor', 'chave');
 
-        $cepOrigem        = preg_replace('/\D/', '', $configs['cep_origem'] ?? config('services.frete.cep_origem') ?? '88702280') ?: '88702280';
-        $ambienteFrete    = $configs['melhor_envio_ambiente'] ?? config('services.melhor_envio.env');
-        $isSandbox        = str_contains(strtolower($ambienteFrete), 'sandbox');
-        $tokenMelhorEnvio = $isSandbox
-            ? ($configs['melhor_envio_sandbox_token'] ?? $configs['melhor_envio_token'] ?? config('services.melhor_envio.token'))
-            : ($configs['melhor_envio_token'] ?? config('services.melhor_envio.token'));
+        $cepOrigem     = preg_replace('/\D/', '', $configs['cep_origem'] ?? config('services.frete.cep_origem') ?? '88702280') ?: '88702280';
+        $ambienteFrete = $configs['melhor_envio_ambiente'] ?? config('services.melhor_envio.env');
+        $isSandbox     = str_contains(strtolower((string) $ambienteFrete), 'sandbox');
+        $tokenProducao = trim((string) ($configs['melhor_envio_token'] ?? config('services.melhor_envio.token') ?? ''));
+        $tokenSandbox  = trim((string) ($configs['melhor_envio_sandbox_token'] ?? ''));
 
         // Frete grátis apenas via cupom promocional
         $temFreteGratis = false;
 
-        // 3. Se houver Token do Melhor Envio configurado, tenta cotar direto na API oficial
-        if (! empty($tokenMelhorEnvio)) {
-            $cotacoesApi = $this->cotarMelhorEnvio($tokenMelhorEnvio, $cepOrigem, $cepDestino, $quantidade, $subtotal);
+        // 3. Respeita o ambiente selecionado no painel (Sandbox usa token Sandbox; Produção usa
+        // token Produção) e só recorre ao outro ambiente como contingência caso o principal falhe.
+        $ordem = $isSandbox
+            ? [
+                ['token' => $tokenSandbox,  'sandbox' => true],
+                ['token' => $tokenProducao, 'sandbox' => false],
+            ]
+            : [
+                ['token' => $tokenProducao, 'sandbox' => false],
+                ['token' => $tokenSandbox,  'sandbox' => true],
+            ];
+
+        $tentativas = array_values(array_filter($ordem, fn ($item) => $item['token'] !== ''));
+
+        foreach ($tentativas as $tentativa) {
+            $cotacoesApi = $this->cotarMelhorEnvio(
+                $tentativa['token'],
+                $cepOrigem,
+                $cepDestino,
+                $quantidade,
+                $subtotal,
+                $tentativa['sandbox']
+            );
+
             if ($cotacoesApi !== null) {
                 if (empty($cotacoesApi)) {
                     return response()->json(['message' => 'Nenhuma modalidade dos Correios atende este CEP no momento.', 'opcoes' => []], 422);
@@ -125,35 +145,36 @@ class FreteController extends Controller
             }
         }
 
-        // 4. Motor de Cálculo Nacional Baseado em Distância/UF/Faixa de CEP (Origem: Tubarão/SC - 88700-000)
-        // Peso estimado: 0.25kg por camiseta + embalagem
-        $pesoKg = max(0.3, $quantidade * 0.25);
+        // 4. Contingência offline baseada em distância/UF/faixa de CEP (Origem: Tubarão/SC)
         $adicionalPeso = max(0, ($quantidade - 1) * 2.40);
 
         $tabela = $this->obterTarifaPorDestino($cepDestino, $uf, $cidade);
 
-        $precoPac    = round($tabela['pac_base'] + ($adicionalPeso * 0.8), 2);
-        $precoSedex  = round($tabela['sedex_base'] + ($adicionalPeso * 1.2), 2);
+        $opcoes = [];
+        if ($tabela['pac_base'] !== null) {
+            $precoPac = round($tabela['pac_base'] + ($adicionalPeso * 0.8), 2);
+            $diasPac  = (int) $tabela['pac_dias'];
+            $opcoes[] = [
+                'id'             => 'pac',
+                'nome'           => 'Correios PAC',
+                'transportadora' => 'Correios',
+                'dias_uteis'     => $diasPac,
+                'prazo'          => $this->formatarPrevisaoEntrega($diasPac),
+                'prazo_curto'    => $diasPac === 1 ? '1 dia útil' : "{$diasPac} dias úteis",
+                'preco'          => $precoPac,
+            ];
+        }
 
-        $opcoes = [
-            [
-                'id'            => 'pac',
-                'nome'          => 'Correios PAC',
-                'transportadora'=> 'Correios',
-                'dias_uteis'    => $tabela['pac_dias'],
-                'prazo'         => $this->formatarPrevisaoEntrega($tabela['pac_dias']),
-                'prazo_curto'   => "{$tabela['pac_dias']} dias úteis",
-                'preco'         => $precoPac,
-            ],
-            [
-                'id'            => 'sedex',
-                'nome'          => 'Correios SEDEX',
-                'transportadora'=> 'Correios',
-                'dias_uteis'    => $tabela['sedex_dias'],
-                'prazo'         => $this->formatarPrevisaoEntrega($tabela['sedex_dias']),
-                'prazo_curto'   => "{$tabela['sedex_dias']} dias úteis",
-                'preco'         => $precoSedex,
-            ],
+        $precoSedex = round($tabela['sedex_base'] + ($adicionalPeso * 1.2), 2);
+        $diasSedex  = (int) $tabela['sedex_dias'];
+        $opcoes[] = [
+            'id'             => 'sedex',
+            'nome'           => 'Correios SEDEX',
+            'transportadora' => 'Correios',
+            'dias_uteis'     => $diasSedex,
+            'prazo'          => $this->formatarPrevisaoEntrega($diasSedex),
+            'prazo_curto'    => $diasSedex === 1 ? '1 dia útil' : "{$diasSedex} dias úteis",
+            'preco'          => $precoSedex,
         ];
 
         $opcoes = $this->aplicarRegraFreteGratis($opcoes, $temFreteGratis);
@@ -172,11 +193,9 @@ class FreteController extends Controller
     /**
      * Consulta real na API v2 do Melhor Envio quando o lojista configura seu Token.
      */
-    private function cotarMelhorEnvio(string $token, string $cepOrigem, string $cepDestino, int $quantidade, float $subtotal): ?array
+    private function cotarMelhorEnvio(string $token, string $cepOrigem, string $cepDestino, int $quantidade, float $subtotal, bool $isSandbox = false): ?array
     {
         try {
-            $ambiente = Configuracao::where('chave', 'melhor_envio_ambiente')->value('valor') ?: config('services.melhor_envio.env');
-            $isSandbox = str_contains(strtolower($ambiente), 'sandbox');
             $baseUrl = $isSandbox ? 'https://sandbox.melhorenvio.com.br' : 'https://www.melhorenvio.com.br';
 
             $response = Http::withoutVerifying()
@@ -225,6 +244,15 @@ class FreteController extends Controller
                     continue;
                 }
                 $dias = (int) ($item['custom_delivery_time'] ?? $item['delivery_time'] ?? 5);
+                // Para entregas locais na mesma faixa de CEP (ex.: SEDEX dentro de Tubarão 887xx),
+                // a calculadora web do Melhor Envio exibe o prazo mínimo real (1 dia útil), enquanto
+                // delivery_time vem com +1 dia de margem padrão.
+                if (substr($cepOrigem, 0, 3) === substr($cepDestino, 0, 3)) {
+                    $minRange = (int) ($item['custom_delivery_range']['min'] ?? $item['delivery_range']['min'] ?? 0);
+                    if ($minRange > 0 && $minRange < $dias) {
+                        $dias = $minRange;
+                    }
+                }
                 $servico = $item['name'] ?? 'Envio';
 
                 $opcoes[] = [
@@ -233,7 +261,7 @@ class FreteController extends Controller
                     'transportadora' => $empresa,
                     'dias_uteis'     => $dias,
                     'prazo'          => $this->formatarPrevisaoEntrega($dias),
-                    'prazo_curto'    => "{$dias} dias úteis",
+                    'prazo_curto'    => $dias === 1 ? '1 dia útil' : "{$dias} dias úteis",
                     'preco'          => round((float) ($item['custom_price'] ?? $item['price']), 2),
                 ];
             }
@@ -271,11 +299,11 @@ class FreteController extends Controller
     {
         $prefixo3 = (int) substr($cep, 0, 3);
 
-        // 1. Tubarão e Região da AMUREL (88700-000 a 88799-999)
+        // 1. Tubarão e Região da AMUREL (88700-000 a 88799-999) — Correios operam apenas SEDEX neste trecho local
         if ($prefixo3 === 887) {
             return [
-                'sedex_base'  => 12.47, 'sedex_dias'  => 1,
-                'pac_base'    => 10.90, 'pac_dias'    => 2,
+                'sedex_base'  => 10.57, 'sedex_dias'  => 1,
+                'pac_base'    => null,  'pac_dias'    => null,
                 'jadlog_base' => 14.90, 'jadlog_dias' => 2,
             ];
         }
