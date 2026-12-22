@@ -218,7 +218,19 @@ export default function ConfiguracoesPage() {
         ...form,
         carrossel_slides: JSON.stringify(slidesCarrossel),
       };
-      await updateConfiguracoesAdmin(payload);
+      const { data } = await updateConfiguracoesAdmin(payload);
+      if (data?.configuracoes) {
+        setForm((prev) => ({
+          ...prev,
+          ...data.configuracoes,
+          ...(isDemoMode
+            ? {
+                melhor_envio_ambiente: 'sandbox',
+                cartao_gateway_modo: 'simulacao',
+              }
+            : {}),
+        }));
+      }
       window.dispatchEvent(new Event('salv-config-atualizadas'));
       try {
         localStorage.setItem('salv_sync_trigger', String(Date.now()));
@@ -227,8 +239,9 @@ export default function ConfiguracoesPage() {
       }
       setFeedback({ tipo: 'sucesso', texto: 'Configurações atualizadas com sucesso!' });
       setTimeout(() => setFeedback({ tipo: '', texto: '' }), 4000);
-    } catch {
-      setFeedback({ tipo: 'erro', texto: 'Erro ao salvar as configurações.' });
+    } catch (err) {
+      const msg = err?.response?.data?.message || 'Erro ao salvar as configurações.';
+      setFeedback({ tipo: 'erro', texto: msg });
     } finally {
       setSalvando(false);
     }
@@ -665,35 +678,51 @@ export default function ConfiguracoesPage() {
 
                 {(isDemoMode || form.melhor_envio_ambiente === 'sandbox') ? (
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#b45309', marginBottom: '6px' }}>
+                    <label htmlFor="cfg-melhor-envio-sandbox-token" style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#b45309', marginBottom: '6px' }}>
                       Token de Sandbox (sandbox.melhorenvio.com.br)
                     </label>
                     <input
+                      id="cfg-melhor-envio-sandbox-token"
                       type="password"
                       name="melhor_envio_sandbox_token"
                       value={form.melhor_envio_sandbox_token || ''}
                       onChange={handleChange}
+                      autoComplete="new-password"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      aria-describedby="cfg-melhor-envio-sandbox-help"
                       placeholder="Cole aqui seu Token gerado na conta do Sandbox do Melhor Envio"
                       style={{ width: '100%', padding: '10px 14px', borderRadius: '6px', border: '1.5px solid #f59e0b', fontSize: '14px', outline: 'none', background: '#fffbeb' }}
                     />
-                    <span style={{ display: 'block', fontSize: '12px', color: '#92400e', marginTop: '4px' }}>
+                    <span id="cfg-melhor-envio-sandbox-help" style={{ display: 'block', fontSize: '12px', color: '#92400e', marginTop: '4px' }}>
                       Obtenha criando uma conta gratuita em <strong>https://sandbox.melhorenvio.com.br</strong> (Painel &gt; Integrações &gt; Gerar Token). Seu token de produção permanece salvo intacto.
                     </span>
                   </div>
                 ) : (
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#333', marginBottom: '6px' }}>
+                    <label htmlFor="cfg-melhor-envio-token" style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#333', marginBottom: '6px' }}>
                       Token de Produção (melhorenvio.com.br)
                     </label>
                     <input
+                      id="cfg-melhor-envio-token"
                       type="password"
                       name="melhor_envio_token"
                       value={form.melhor_envio_token || ''}
                       onChange={handleChange}
+                      autoComplete="new-password"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      aria-describedby="cfg-melhor-envio-prod-help"
                       placeholder="Cole aqui seu Bearer Token Oficial do Melhor Envio"
                       style={{ width: '100%', padding: '10px 14px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px', outline: 'none' }}
                     />
-                    <span style={{ display: 'block', fontSize: '12px', color: '#888', marginTop: '4px' }}>
+                    <span id="cfg-melhor-envio-prod-help" style={{ display: 'block', fontSize: '12px', color: '#888', marginTop: '4px' }}>
                       Quando preenchido, cota os valores oficiais em tempo real para Correios SEDEX e PAC.
                     </span>
                   </div>
@@ -741,35 +770,49 @@ export default function ConfiguracoesPage() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#333', marginBottom: '8px' }}>
+                    <label htmlFor="cfg-mp-access-token" style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#333', marginBottom: '8px' }}>
                       Access Token — Mercado Pago (Chave Privada)
                     </label>
                     <input
+                      id="cfg-mp-access-token"
                       type="password"
                       name="mercadopago_access_token"
                       value={form.mercadopago_access_token || ''}
                       onChange={handleChange}
+                      autoComplete="new-password"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      aria-describedby="cfg-mp-access-token-help"
                       placeholder="Ex: APP_USR-123456789... ou TEST-123456789..."
                       style={{ width: '100%', padding: '12px 14px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px', outline: 'none', background: '#fff' }}
                     />
-                    <span style={{ display: 'block', fontSize: '12px', color: '#64748b', marginTop: '6px' }}>
+                    <span id="cfg-mp-access-token-help" style={{ display: 'block', fontSize: '12px', color: '#64748b', marginTop: '6px' }}>
                       Usado no servidor para gerar o QR Code PIX e aprovar pagamentos por Cartão.
                     </span>
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#333', marginBottom: '8px' }}>
+                    <label htmlFor="cfg-mp-public-key" style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#333', marginBottom: '8px' }}>
                       Public Key — Mercado Pago (Chave Pública)
                     </label>
                     <input
+                      id="cfg-mp-public-key"
                       type="text"
                       name="mercadopago_public_key"
                       value={form.mercadopago_public_key || ''}
                       onChange={handleChange}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-describedby="cfg-mp-public-key-help"
                       placeholder="Ex: APP_USR-987654321... ou TEST-987654321..."
                       style={{ width: '100%', padding: '12px 14px', borderRadius: '6px', border: '1px solid #ddd', fontSize: '14px', outline: 'none', background: '#fff' }}
                     />
-                    <span style={{ display: 'block', fontSize: '12px', color: '#64748b', marginTop: '6px' }}>
+                    <span id="cfg-mp-public-key-help" style={{ display: 'block', fontSize: '12px', color: '#64748b', marginTop: '6px' }}>
                       Usada para criptografar e tokenizar Cartões de Crédito e Débito com segurança.
                     </span>
                   </div>

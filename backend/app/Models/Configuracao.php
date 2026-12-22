@@ -67,6 +67,32 @@ class Configuracao extends Model
         return $chave !== null && in_array($chave, self::CHAVES_SENSIVEIS, true);
     }
 
+    /**
+     * Valida o formato estrutural de um segredo antes de sobrescrevê-lo no banco,
+     * impedindo que autofill de senhas do navegador corrompa tokens de integração.
+     * Retorna null quando válido ou a mensagem de erro amigável quando inválido.
+     */
+    public static function validarFormatoSegredo(string $chave, string $valor, bool $isDemo = false): ?string
+    {
+        if ($isDemo && str_starts_with($valor, 'DEMO-')) {
+            return null;
+        }
+
+        if ($chave === 'mercadopago_access_token') {
+            if (! preg_match('/^(APP_USR|TEST)-[A-Za-z0-9_-]{22,}$/', $valor)) {
+                return 'O Access Token do Mercado Pago informado é inválido (deve começar com APP_USR- ou TEST-). Verifique se o navegador não preencheu sua senha automaticamente.';
+            }
+        }
+
+        if (in_array($chave, ['melhor_envio_token', 'melhor_envio_sandbox_token'], true)) {
+            if (! preg_match('/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/', $valor)) {
+                return 'O Token do Melhor Envio informado é inválido (deve ser um token JWT iniciado por eyJ...). Verifique se o navegador não preencheu sua senha automaticamente.';
+            }
+        }
+
+        return null;
+    }
+
     public function newEloquentBuilder($query): ConfiguracaoBuilder
     {
         return new ConfiguracaoBuilder($query);

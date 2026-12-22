@@ -49,7 +49,7 @@ class ConfiguracaoSegredosDbTest extends TestCase
 
     public function test_api_devolve_token_mascarado(): void
     {
-        $r = $this->salvar(['mercadopago_access_token' => 'APP_USR-segredo-9876', 'nome_loja' => 'Salv Sacra']);
+        $r = $this->salvar(['mercadopago_access_token' => 'APP_USR-1234567890-123456-abcdef1234567890abcdef-9876', 'nome_loja' => 'Salv Sacra']);
 
         $this->assertSame('••••••••9876', $r['configuracoes']['mercadopago_access_token']);
         $this->assertSame('Salv Sacra', $r['configuracoes']['nome_loja']);
@@ -60,14 +60,30 @@ class ConfiguracaoSegredosDbTest extends TestCase
 
     public function test_valor_mascarado_ou_vazio_mantem_token_atual(): void
     {
-        $this->salvar(['melhor_envio_token' => 'token-original-ABCD']);
+        $jwtOriginal = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.assinaturaOriginalABCD';
+        $jwtNovo     = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIyIn0.assinaturaNovaWXYZ';
+
+        $this->salvar(['melhor_envio_token' => $jwtOriginal]);
         $this->salvar(['melhor_envio_token' => '••••••••ABCD']);
         $this->salvar(['melhor_envio_token' => '']);
 
-        $this->assertSame('token-original-ABCD', Configuracao::get('melhor_envio_token'));
+        $this->assertSame($jwtOriginal, Configuracao::get('melhor_envio_token'));
 
-        $this->salvar(['melhor_envio_token' => 'token-novo-WXYZ']);
-        $this->assertSame('token-novo-WXYZ', Configuracao::get('melhor_envio_token'));
+        $this->salvar(['melhor_envio_token' => $jwtNovo]);
+        $this->assertSame($jwtNovo, Configuracao::get('melhor_envio_token'));
+    }
+
+    public function test_rejeita_senha_de_autofill_no_lugar_de_token(): void
+    {
+        $tokenReal = 'APP_USR-1234567890-123456-abcdef1234567890abcdef-2176';
+        $this->salvar(['mercadopago_access_token' => $tokenReal]);
+
+        $resp = (new ConfiguracaoController())->updateBatch(
+            Request::create('/x', 'PUT', ['mercadopago_access_token' => 'Senha10Chr'])
+        );
+
+        $this->assertSame(422, $resp->getStatusCode());
+        $this->assertSame($tokenReal, Configuracao::get('mercadopago_access_token'));
     }
 
     public function test_chaves_fora_da_lista_sao_ignoradas(): void

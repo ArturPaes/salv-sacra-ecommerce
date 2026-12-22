@@ -113,14 +113,35 @@ class ConfiguracaoController extends Controller
     public function updateBatch(Request $request): JsonResponse
     {
         $dados = $request->all();
+        $isDemo = DemoSandboxService::isDemo();
 
+        // 1. Valida todos os tokens enviados antes de gravar qualquer alteração.
         foreach ($dados as $chave => $valor) {
-            // Ignora qualquer chave fora da lista permitida.
+            $chaveStr = (string) $chave;
+            if (! in_array($chaveStr, Configuracao::CHAVES_PERMITIDAS, true)) {
+                continue;
+            }
+            if (! Configuracao::ehSensivel($chaveStr)) {
+                continue;
+            }
+
+            $valorLimpo = trim((string) $valor);
+            if ($valorLimpo === '' || str_starts_with($valorLimpo, Configuracao::MASCARA)) {
+                continue;
+            }
+
+            $erro = Configuracao::validarFormatoSegredo($chaveStr, $valorLimpo, $isDemo);
+            if ($erro !== null) {
+                return response()->json(['message' => $erro, 'campo' => $chaveStr], 422);
+            }
+        }
+
+        // 2. Persiste apenas chaves permitidas (ignorando máscaras/vazios em segredos).
+        foreach ($dados as $chave => $valor) {
             if (! in_array((string) $chave, Configuracao::CHAVES_PERMITIDAS, true)) {
                 continue;
             }
 
-            // Segredos: vazio ou mascarado significa "manter o valor atual".
             if (Configuracao::ehSensivel((string) $chave)) {
                 $valor = trim((string) $valor);
                 if ($valor === '' || str_starts_with($valor, Configuracao::MASCARA)) {
